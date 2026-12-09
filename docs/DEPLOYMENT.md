@@ -73,6 +73,12 @@ email, Turnstile, VdoCipher, LiveKit or Razorpay:
 | Live        | Works only if the LiveKit variables are set; otherwise "not set up yet"          |
 | Bot check   | Off                                                                              |
 
+Two variables from those services are still required in demo mode:
+
+- `EMAIL_FROM`: any sender, for example `Webwright Academy <no-reply@example.com>`.
+- `RAZORPAY_WEBHOOK_SECRET`: a random string of at least 16 characters, generated as for
+  `SESSION_SECRET`. The simulated payment signs its confirmation with it.
+
 Staff two-factor and HTTPS-only origins stay required. **Never use demo mode for real students or
 real money**: remove `DEMO_MODE` and add the real accounts before launch.
 
