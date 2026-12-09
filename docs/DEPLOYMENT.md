@@ -153,13 +153,18 @@ with `NODE_ENV=production`.
 1. railway.com → **New Project** → **Deploy from GitHub repo** → this repository.
 2. Service → Settings:
    - **Root Directory**: leave empty (the build needs the whole repository);
-   - **Config-as-code**: leave the path empty. Railway reads `railway.json` at the repository
-     root by itself. That file selects the Dockerfile (`services/api/Dockerfile`), the start
-     command, the health check (`/health`) and the files that trigger a rebuild, and it overrides
-     the dashboard. Check that Settings → Build shows **Dockerfile**, not Railpack/Nixpacks:
-     those build the API without the shared packages and fail with "Cannot find module
-     '@codeforge/validation'".
+   - **Variables**: add `RAILWAY_DOCKERFILE_PATH` = `services/api/Dockerfile`. Without it Railway
+     builds with Railpack, which compiles the API without the shared packages and fails with
+     "Cannot find module '@codeforge/validation'". (The root `railway.json` says the same, but
+     Railway has deprecated Config-as-code and may not read it for a new service, so set the
+     variable anyway.)
+   - **Deploy → Custom Start Command**: `node dist/main.js`. Railway may pre-fill
+     `pnpm --filter @codeforge/api start`, which fails with "The executable `pnpm` could not be
+     found" because the runtime image has no pnpm.
+   - **Deploy → Healthcheck Path**: `/health`.
    - Region: **Southeast Asia**.
+   - If Railway also created services for `@codeforge/site`, `learn` and `admin`, delete them:
+     those apps run on Vercel.
 3. In the project: **New** → **Database** → **Redis**.
 4. API service → **Variables**: add the variables in the table below.
 5. API service → Settings → Networking → **Generate Domain**, or **Custom Domain**
