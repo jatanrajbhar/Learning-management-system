@@ -7,15 +7,30 @@ each, live classes, verifiable certificates, and the payments, referrals and lea
 - Product specification: [docs/SPEC.md](docs/SPEC.md)
 - Plan decisions (questions answered, D1–D13): [docs/DECISIONS.md](docs/DECISIONS.md)
 - Engineering and design rules: [CLAUDE.md](CLAUDE.md)
+- Hosting guide (Vercel, Supabase, Railway): [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
+
+## Live demo
+
+| App              | Address                                               |
+| ---------------- | ----------------------------------------------------- |
+| Public site      | https://site-sooty-five-44.vercel.app                 |
+| Student platform | https://learn-gules-rho.vercel.app                    |
+| Admin panel      | https://admin-flax-seven-86.vercel.app                |
+| API health       | https://codeforgeapi-production.up.railway.app/health |
+
+The demo runs with `DEMO_MODE=true`: **no real payments and no emails**. Checkout shows a
+"Simulate payment" button, new accounts are treated as confirmed, and videos use the development
+player. Anyone can create a student account on the student platform; the admin panel is for
+staff only.
 
 ## Repository layout
 
 | Path                  | What it is                                                             | Local URL             |
 | --------------------- | ---------------------------------------------------------------------- | --------------------- |
-| `apps/site`           | Public site (Next.js) → webwrightacademy.com                              | http://localhost:3000 |
-| `apps/learn`          | Student platform (Next.js) → learn.webwrightacademy.com                   | http://localhost:3001 |
-| `apps/admin`          | Admin panel (Next.js) → admin.webwrightacademy.com                        | http://localhost:3002 |
-| `services/api`        | NestJS API, auth, chat, webhooks, workers → api.webwrightacademy.com      | http://localhost:4000 |
+| `apps/site`           | Public site (Next.js) → webwrightacademy.com                           | http://localhost:3000 |
+| `apps/learn`          | Student platform (Next.js) → learn.webwrightacademy.com                | http://localhost:3001 |
+| `apps/admin`          | Admin panel (Next.js) → admin.webwrightacademy.com                     | http://localhost:3002 |
+| `services/api`        | NestJS API, auth, chat, webhooks, workers → api.webwrightacademy.com   | http://localhost:4000 |
 | `packages/db`         | Prisma schema, migrations, seed, client factory (used by the API only) |                       |
 | `packages/ui`         | Design system — Radix primitives restyled to CLAUDE.md                 |                       |
 | `packages/validation` | Zod schemas and domain constants shared by frontends and API           |                       |
@@ -76,14 +91,14 @@ Host ports are deliberately not the defaults, so they do not clash with another 
 Mailpit on your machine. Change them in the root `.env` if needed (and the matching URLs in
 `services/api/.env` and `packages/db/.env`).
 
-| Service                 | Host port | Notes                                                         |
-| ----------------------- | --------- | ------------------------------------------------------------- |
+| Service                 | Host port | Notes                                                                     |
+| ----------------------- | --------- | ------------------------------------------------------------------------- |
 | PostgreSQL 16           | 5440      | user `codeforge`, database `codeforge`                                    |
-| Redis 7                 | 6390      |                                                               |
-| Object storage (S3 API) | 9010      | RustFS; bucket `codeforge-private` is created automatically         |
+| Redis 7                 | 6390      |                                                                           |
+| Object storage (S3 API) | 9010      | RustFS; bucket `codeforge-private` is created automatically               |
 | Storage console         | 9011      | http://localhost:9011 — `codeforge_local` / `codeforge_local_secret_only` |
-| Mailpit SMTP            | 1030      |                                                               |
-| Mailpit inbox           | 8030      | http://localhost:8030 — every email sent locally lands here   |
+| Mailpit SMTP            | 1030      |                                                                           |
+| Mailpit inbox           | 8030      | http://localhost:8030 — every email sent locally lands here               |
 
 **Why RustFS and not MinIO:** MinIO no longer publishes container images. RustFS is an
 S3-compatible, Apache-2.0 replacement. The API only speaks the S3 protocol, so production uses
@@ -93,11 +108,11 @@ Amazon S3 (or any S3-compatible store) with no code change.
 
 The seed wipes and recreates all tables. It refuses to run when `NODE_ENV=production`.
 
-| Account                             | Password (from `packages/db/.env`) | Notes                                   |
-| ----------------------------------- | ---------------------------------- | --------------------------------------- |
-| `admin@codeforge.local`                   | `SEED_ADMIN_PASSWORD`              | Super Admin (TOTP enrolment in Phase 2) |
-| `faculty@codeforge.local`                 | `SEED_ADMIN_PASSWORD`              | Faculty role, hosts live classes        |
-| `aditi.rao@example.com` and 13 more | `SEED_STUDENT_PASSWORD`/ 'Student-Local-Only-2026            | Students in every access state          |
+| Account                             | Password (from `packages/db/.env`)                | Notes                                   |
+| ----------------------------------- | ------------------------------------------------- | --------------------------------------- |
+| `admin@codeforge.local`             | `SEED_ADMIN_PASSWORD`                             | Super Admin (TOTP enrolment in Phase 2) |
+| `faculty@codeforge.local`           | `SEED_ADMIN_PASSWORD`                             | Faculty role, hosts live classes        |
+| `aditi.rao@example.com` and 13 more | `SEED_STUDENT_PASSWORD`/ 'Student-Local-Only-2026 | Students in every access state          |
 
 Also seeded: one published course (2 chapters × 3 sub-chapters, 6 questions each, written on
 JavaScript essentials and React fundamentals), five coupons (`LAUNCH20`, `TEAM1000`, `FIRST10`, `EXPIRED15`, inactive
@@ -389,7 +404,7 @@ After confirmation the name is locked and only staff can correct it.
 | Rule                      | How it is enforced                                                                                                                                                       |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Number                    | `CFA-YYYY-000001`, from the gap-free `CERT` series per calendar year, issued inside a transaction with the student row locked (one valid certificate per course)         |
-| Verification              | A random 16-character id, printed as a QR code that opens `webwrightacademy.com/verify/<id>`. The page shows valid, or revoked with the date                                |
+| Verification              | A random 16-character id, printed as a QR code that opens `webwrightacademy.com/verify/<id>`. The page shows valid, or revoked with the date                             |
 | PDF                       | A4 landscape (pdf-lib, Source Serif 4 and IBM Plex), signature and seal uploaded in ADMIN, signatory from Settings. Rendered once and stored privately; emailed on issue |
 | Revocation and correction | ADMIN → Certificates: revoke with a reason, or reissue with a corrected name (the old one is revoked, the new one gets a new number). Both are audited                   |
 | Access                    | Students download only their own certificates, also after access ends (D5), never once revoked                                                                           |
@@ -497,8 +512,28 @@ production CSP; a violation fails the test.
 
 ## Deployment
 
-**Managed hosting (recommended):** the websites on Vercel, the database and file storage on
-Supabase, the API and Redis on Railway. Step-by-step guide: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+**Managed hosting (recommended, and how the [live demo](#live-demo) runs):** the websites on
+Vercel, the database and file storage on Supabase, the API and Redis on Railway, live classes on
+LiveKit Cloud. Step-by-step guide: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+| Part                    | Where                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------ |
+| SITE, LEARN, ADMIN      | Three Vercel projects (Root Directory `apps/site`, `apps/learn`, `apps/admin`) |
+| API and background jobs | Railway, built from `services/api/Dockerfile`                                  |
+| Redis                   | Railway                                                                        |
+| PostgreSQL              | Supabase (session pooler, port 5432, verified with its CA certificate)         |
+| File storage            | Supabase Storage through its S3-compatible API                                 |
+| Live classes            | LiveKit Cloud                                                                  |
+| Migrations              | GitHub Actions (`.github/workflows/db-migrate.yml`) on each push that adds one |
+
+Free `*.vercel.app` and `*.up.railway.app` addresses work: LEARN and ADMIN reach the API through
+their own `/api` path, so sign-in cookies stay on each app's address and no custom domain is
+needed.
+
+On Railway, set `RAILWAY_DOCKERFILE_PATH=services/api/Dockerfile` and the start command
+`node dist/main.js`. Without them Railway builds with Railpack and fails with "Cannot find module
+'@codeforge/validation'". The API checks its configuration at startup and stops with a list of
+anything missing; the deploy logs show it.
 
 **Your own server:** the production stack also runs on one Linux server with Docker: `docker-compose.prod.yml` brings up
 Caddy (HTTPS for all four hosts, certificates renewed automatically), the three Next.js apps, the
@@ -506,8 +541,8 @@ API (which also runs the background jobs), PostgreSQL 16, Redis 7, a one-off mig
 daily database backup. External services: S3 storage (Mumbai), LiveKit Cloud, VdoCipher, Razorpay,
 Cloudflare Turnstile and an email provider.
 
-| Host                                    | Serves                   | Container |
-| --------------------------------------- | ------------------------ | --------- |
+| Host                                       | Serves                   | Container |
+| ------------------------------------------ | ------------------------ | --------- |
 | webwrightacademy.com (and www, redirected) | SITE                     | `site`    |
 | learn.webwrightacademy.com                 | LEARN                    | `learn`   |
 | admin.webwrightacademy.com                 | ADMIN                    | `admin`   |
@@ -644,19 +679,22 @@ launch:
 
 **Built but not yet run against the real services** (each needs live accounts and keys):
 
-- Razorpay live payments and refunds, VdoCipher DRM playback, LiveKit Cloud (live classes, Egress
-  recordings), the production email provider and Cloudflare Turnstile. Locally they are replaced by
-  the payment simulator, the development video timer, local LiveKit, Mailpit and a skipped check.
-- The SITE, LEARN and ADMIN Docker images: the Dockerfiles and production compose are written and
-  the compose file validates, but only the API image has been built here (the development
-  machine ran out of disk space). Build all four once on the server or in CI before going live.
+- Razorpay live payments and refunds, VdoCipher DRM playback, the production email provider and
+  Cloudflare Turnstile. The live demo replaces them with the payment simulator, the development
+  video player, no email and a skipped check (`DEMO_MODE`).
+- LiveKit Cloud is configured on the live demo; a live class and an Egress recording still need a
+  first test.
+- The SITE, LEARN and ADMIN Docker images (for the own-server option): the Dockerfiles and
+  production compose are written and the compose file validates, but only the API image has been
+  built. The managed hosting does not use them.
 
 **Not built (in SPEC but not in the phase prompts):**
 
 - ADMIN content: announcements to students (they are shown on the dashboard but can only be
   added directly in the database), editable email templates, homepage sections and branding.
 - Error tracking (SPEC §4 "Sentry hooks"): structured logs and `/health` exist; Sentry is not wired in.
-- A CI pipeline (lint, typecheck, tests, e2e, image builds on each push).
+- A CI pipeline (lint, typecheck, tests, e2e on each push). Only database migrations run in
+  GitHub Actions so far.
 
 **Content and decisions for the academy:**
 
@@ -679,6 +717,6 @@ longer published); Node 24.15 or later (24.13 is installed here); ESLint 10 once
 ## Copyright and licence
 
 This is proprietary software. It is **not** open source and no licence is granted to use, copy,
-modify or distribute it. See [COPYRIGHT.md](COPYRIGHT.md).
+modify or distribute it. See [COPYRIGHT.md](COPYRIGHT.md) and [LICENSE.md](LICENSE.md).
 
 © 2026 Jatan Rajbhar. All rights reserved.
