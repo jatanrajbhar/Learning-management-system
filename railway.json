@@ -9,10 +9,12 @@
       "packages/validation/**",
       "packages/config/**",
       "pnpm-lock.yaml",
-      "package.json"
+      "package.json",
+      "railway.json"
     ]
   },
   "deploy": {
+    "startCommand": "node dist/main.js",
     "healthcheckPath": "/health",
     "healthcheckTimeout": 120,
     "restartPolicyType": "ON_FAILURE",

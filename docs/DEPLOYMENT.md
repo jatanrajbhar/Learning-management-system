@@ -60,6 +60,22 @@ The API **refuses to start** with `NODE_ENV=production` unless email, Turnstile,
 keys, VdoCipher and LiveKit are all configured, and two-factor for staff is on. This is deliberate:
 it stops a half-configured site from taking real payments or leaking videos.
 
+### Demo deployment without those accounts
+
+For a demo or portfolio deployment, set **`DEMO_MODE=true`** on the API. It then starts without
+email, Turnstile, VdoCipher, LiveKit or Razorpay:
+
+| Feature     | In demo mode                                                                     |
+| ----------- | -------------------------------------------------------------------------------- |
+| Email       | Not sent (sign-up confirmations, receipts and resets do not arrive)              |
+| Payments    | A "Simulate payment" button replaces Razorpay; no money moves, access is granted |
+| Video       | Development player without DRM (a silent timer when no file is uploaded)         |
+| Live        | Works only if the LiveKit variables are set; otherwise "not set up yet"          |
+| Bot check   | Off                                                                              |
+
+Staff two-factor and HTTPS-only origins stay required. **Never use demo mode for real students or
+real money**: remove `DEMO_MODE` and add the real accounts before launch.
+
 ## Regions
 
 Put the **database and the API in the same region**: every page makes several database queries,
@@ -137,8 +153,12 @@ with `NODE_ENV=production`.
 1. railway.com → **New Project** → **Deploy from GitHub repo** → this repository.
 2. Service → Settings:
    - **Root Directory**: leave empty (the build needs the whole repository);
-   - **Config file path**: `services/api/railway.json`. This selects the Dockerfile, the health
-     check (`/health`) and the files that trigger a rebuild.
+   - **Config-as-code**: leave the path empty. Railway reads `railway.json` at the repository
+     root by itself. That file selects the Dockerfile (`services/api/Dockerfile`), the start
+     command, the health check (`/health`) and the files that trigger a rebuild, and it overrides
+     the dashboard. Check that Settings → Build shows **Dockerfile**, not Railpack/Nixpacks:
+     those build the API without the shared packages and fail with "Cannot find module
+     '@codeforge/validation'".
    - Region: **Southeast Asia**.
 3. In the project: **New** → **Database** → **Redis**.
 4. API service → **Variables**: add the variables in the table below.

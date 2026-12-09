@@ -3,6 +3,7 @@ import { financialYear } from '@codeforge/validation';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
 import { signWebhookBody } from '../src/commerce/payment-gateway.js';
+import { PaymentsService } from '../src/commerce/payments.service.js';
 import { API_ENV } from '../src/config/env.js';
 import { CONTENT_ACCESS, OUTLINE_ONLY } from '../src/learn/content-access.guard.js';
 import { LearnContentController } from '../src/learn/learn-content.controller.js';
@@ -202,6 +203,23 @@ beforeEach(async () => {
 });
 
 // ---------------------------------------------------------------------------
+
+describe('DEMO_MODE', () => {
+  it('allows the fake-gateway "simulate payment" step in production only with DEMO_MODE on', () => {
+    const payments = h.app.get(PaymentsService);
+    const original = { nodeEnv: env.NODE_ENV, demoMode: env.DEMO_MODE };
+    try {
+      env.NODE_ENV = 'production';
+      env.DEMO_MODE = false;
+      expect(payments.simulationAllowed).toBe(false);
+      env.DEMO_MODE = true;
+      expect(payments.simulationAllowed).toBe(true);
+    } finally {
+      env.NODE_ENV = original.nodeEnv;
+      env.DEMO_MODE = original.demoMode;
+    }
+  });
+});
 
 describe('subscription gating', () => {
   it('every content route declares its access rule (fails closed if one is added without it)', () => {

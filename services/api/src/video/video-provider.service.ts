@@ -46,7 +46,7 @@ export class VideoProviderService {
     streamUrl: string,
   ): Promise<PlaybackSource> {
     if (video.provider === 'DEV_LOCAL') {
-      if (this.env.NODE_ENV === 'production') {
+      if (this.env.NODE_ENV === 'production' && !this.env.DEMO_MODE) {
         throw new ApiError(
           HttpStatus.SERVICE_UNAVAILABLE,
           'video_unavailable',

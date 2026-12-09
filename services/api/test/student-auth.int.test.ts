@@ -1,5 +1,7 @@
+import type { ApiEnv } from '@codeforge/validation';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { sha256Hex } from '../src/common/crypto.js';
+import { API_ENV } from '../src/config/env.js';
 import {
   browser,
   cookieFrom,
@@ -152,6 +154,19 @@ describe('registration', () => {
 
 // ---------------------------------------------------------------------------
 describe('email verification', () => {
+  it('treats the address as confirmed in DEMO_MODE, where no email is sent', async () => {
+    const env = h.app.get<ApiEnv>(API_ENV);
+    env.DEMO_MODE = true;
+    try {
+      const { res } = await register();
+      expect(res.status).toBe(201);
+      expect(res.body.user.emailVerified).toBe(true);
+      expect(h.mail.to(STUDENT.email)).toHaveLength(0);
+    } finally {
+      env.DEMO_MODE = false;
+    }
+  });
+
   it('verifies with the emailed link, once', async () => {
     const { b } = await register();
     const token = tokenFromEmail(h.mail.to(STUDENT.email)[0]!.text, '/verify-email');

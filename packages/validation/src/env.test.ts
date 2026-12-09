@@ -195,4 +195,26 @@ describe('assertProductionSafe', () => {
       ),
     ).not.toThrow();
   });
+
+  it('DEMO_MODE waives the third-party accounts, but never two-factor or https', () => {
+    const minimal = {
+      ...base,
+      NODE_ENV: 'production',
+      CORS_ORIGINS: 'https://webwrightacademy.com',
+      DEMO_MODE: 'true',
+    };
+    // None of VIDEO_PROVIDER, EMAIL_PROVIDER, TURNSTILE_SECRET_KEY, LiveKit or Razorpay are set,
+    // and PAYMENT_PROVIDER defaults to 'fake' — all waived by DEMO_MODE.
+    expect(() => assertProductionSafe(apiEnvSchema.parse(minimal))).not.toThrow();
+
+    // Staff two-factor and https-only CORS are not third-party accounts: still enforced.
+    expect(() =>
+      assertProductionSafe(apiEnvSchema.parse({ ...minimal, ADMIN_REQUIRE_TOTP: 'false' })),
+    ).toThrow(/ADMIN_REQUIRE_TOTP=false is not allowed/);
+    expect(() =>
+      assertProductionSafe(
+        apiEnvSchema.parse({ ...minimal, CORS_ORIGINS: 'http://webwrightacademy.com' }),
+      ),
+    ).toThrow(/CORS_ORIGINS must be https/);
+  });
 });

@@ -89,6 +89,18 @@ export const apiEnvSchema = z.object({
    */
   ADMIN_REQUIRE_TOTP: booleanString.default(true),
 
+  /**
+   * Opt-in, for a demo or test deployment only: lets the server start in production without a
+   * real email provider, Turnstile, VdoCipher, LiveKit or live Razorpay keys. Email goes nowhere
+   * (template rendering and the log still run), video falls back to its no-DRM development mode,
+   * payments use the no-money "fake" gateway with a "simulate payment" button in place of
+   * Razorpay Checkout, and live classes show "not set up on this server yet" until LiveKit is
+   * configured. Staff two-factor and HTTPS-only CORS stay required either way: this flag is about
+   * the paid/third-party features, never about those. Never set this on a deployment that takes
+   * real students or real money.
+   */
+  DEMO_MODE: booleanString.default(false),
+
   VIDEO_PROVIDER: z.enum(['dev', 'vdocipher']).default('dev'),
   /** VdoCipher API secret: reads video duration when linking, and issues playback tokens (Phase 6). */
   VDOCIPHER_API_SECRET: z.string().optional(),
@@ -140,38 +152,39 @@ export function assertPaymentConfig(env: ApiEnv): void {
 export function assertProductionSafe(env: ApiEnv): void {
   if (env.NODE_ENV !== 'production') return;
   const problems: string[] = [];
-  if (env.VIDEO_PROVIDER === 'dev')
-    problems.push('VIDEO_PROVIDER=dev is not allowed in production.');
-  if (env.EMAIL_PROVIDER === 'smtp' && env.SMTP_HOST === 'localhost')
-    problems.push('Configure a real email provider for production.');
-  if (env.EMAIL_PROVIDER === 'capture')
-    problems.push('EMAIL_PROVIDER=capture is for automated tests only.');
-  if (['resend', 'ses', 'zeptomail'].includes(env.EMAIL_PROVIDER) && !env.SMTP_PASSWORD)
-    problems.push(`SMTP_PASSWORD (the ${env.EMAIL_PROVIDER} SMTP key) is required.`);
-  if (env.EMAIL_PROVIDER === 'ses' && !env.SMTP_USER)
-    problems.push('SMTP_USER (the SES SMTP user name) is required with EMAIL_PROVIDER=ses.');
-  if (!env.TURNSTILE_SECRET_KEY) problems.push('TURNSTILE_SECRET_KEY is required in production.');
-  if (env.VIDEO_PROVIDER === 'vdocipher' && !env.VDOCIPHER_API_SECRET)
-    problems.push('VDOCIPHER_API_SECRET is required when VIDEO_PROVIDER=vdocipher.');
+  // Required regardless of DEMO_MODE: staff two-factor and HTTPS-only origins are not about
+  // third-party accounts, so there is no reason to waive them for a demo.
   if (!env.ADMIN_REQUIRE_TOTP)
     problems.push('ADMIN_REQUIRE_TOTP=false is not allowed in production (SPEC §3).');
-  if (
-    !env.LIVEKIT_URL ||
-    !env.LIVEKIT_PUBLIC_URL ||
-    !env.LIVEKIT_API_KEY ||
-    !env.LIVEKIT_API_SECRET
-  )
-    problems.push(
-      'LIVEKIT_URL, LIVEKIT_PUBLIC_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET are required in production.',
-    );
-  if (env.LIVEKIT_PUBLIC_URL?.startsWith('ws://'))
-    problems.push('LIVEKIT_PUBLIC_URL must use wss:// in production.');
-  if (env.PAYMENT_PROVIDER === 'fake')
-    problems.push('PAYMENT_PROVIDER=fake is not allowed in production.');
-  if (env.RAZORPAY_KEY_ID?.startsWith('rzp_test_'))
-    problems.push('RAZORPAY_KEY_ID is a test-mode key; use the live key in production.');
   if (env.CORS_ORIGINS.some((o) => o.startsWith('http://')))
     problems.push('CORS_ORIGINS must be https in production.');
+  if (env.LIVEKIT_PUBLIC_URL?.startsWith('ws://'))
+    problems.push('LIVEKIT_PUBLIC_URL must use wss:// in production.');
+
+  if (!env.DEMO_MODE) {
+    if (env.VIDEO_PROVIDER === 'dev')
+      problems.push('VIDEO_PROVIDER=dev is not allowed in production (or set DEMO_MODE=true).');
+    if (env.EMAIL_PROVIDER === 'smtp' && env.SMTP_HOST === 'localhost')
+      problems.push('Configure a real email provider for production (or set DEMO_MODE=true).');
+    if (env.EMAIL_PROVIDER === 'capture')
+      problems.push('EMAIL_PROVIDER=capture is for automated tests only.');
+    if (['resend', 'ses', 'zeptomail'].includes(env.EMAIL_PROVIDER) && !env.SMTP_PASSWORD)
+      problems.push(`SMTP_PASSWORD (the ${env.EMAIL_PROVIDER} SMTP key) is required.`);
+    if (env.EMAIL_PROVIDER === 'ses' && !env.SMTP_USER)
+      problems.push('SMTP_USER (the SES SMTP user name) is required with EMAIL_PROVIDER=ses.');
+    if (!env.TURNSTILE_SECRET_KEY)
+      problems.push('TURNSTILE_SECRET_KEY is required in production (or set DEMO_MODE=true).');
+    if (env.VIDEO_PROVIDER === 'vdocipher' && !env.VDOCIPHER_API_SECRET)
+      problems.push('VDOCIPHER_API_SECRET is required when VIDEO_PROVIDER=vdocipher.');
+    if (!env.LIVEKIT_URL || !env.LIVEKIT_PUBLIC_URL || !env.LIVEKIT_API_KEY || !env.LIVEKIT_API_SECRET)
+      problems.push(
+        'LIVEKIT_URL, LIVEKIT_PUBLIC_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET are required in production (or set DEMO_MODE=true).',
+      );
+    if (env.PAYMENT_PROVIDER === 'fake')
+      problems.push('PAYMENT_PROVIDER=fake is not allowed in production (or set DEMO_MODE=true).');
+    if (env.RAZORPAY_KEY_ID?.startsWith('rzp_test_'))
+      problems.push('RAZORPAY_KEY_ID is a test-mode key; use the live key in production.');
+  }
   if (problems.length) throw new Error(problems.join(' '));
 }
 

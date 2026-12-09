@@ -118,6 +118,9 @@ export class AuthService {
             mobile: data.mobile,
             stateCode: data.stateCode,
             profession: data.profession,
+            // Demo deployments send no email, so the confirmation link would never arrive and
+            // checkout (which needs a confirmed address) would be out of reach.
+            ...(this.env.DEMO_MODE ? { emailVerifiedAt: new Date() } : {}),
             referralCode: await this.uniqueReferralCode(tx),
             consents: {
               create: [
@@ -174,7 +177,7 @@ export class AuthService {
       throw error;
     }
 
-    await this.sendVerificationEmail(user);
+    if (!user.emailVerifiedAt) await this.sendVerificationEmail(user);
     const { token, session } = await this.sessions.create({
       userId: user.id,
       rememberMe: false,

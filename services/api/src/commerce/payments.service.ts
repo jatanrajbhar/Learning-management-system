@@ -463,7 +463,7 @@ export class PaymentsService {
   // -------------------------------------------------------------------------
 
   get simulationAllowed(): boolean {
-    return this.gateway.name === 'fake' && this.env.NODE_ENV !== 'production';
+    return this.gateway.name === 'fake' && (this.env.NODE_ENV !== 'production' || this.env.DEMO_MODE);
   }
 
   /** Sends the webhook Razorpay would send, signed with the real secret, through handleWebhook. */

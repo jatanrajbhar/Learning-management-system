@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Clock } from '../src/common/clock.js';
 import { API_ENV } from '../src/config/env.js';
 import { StorageService } from '../src/storage/storage.service.js';
+import { VideoProviderService } from '../src/video/video-provider.service.js';
 import {
   ADMIN_ORIGIN,
   browser,
@@ -395,6 +396,27 @@ describe('video progress (SPEC §2.5)', () => {
       heartbeatSeconds: 10,
     });
     expect(again.body.watermark.mobile).toBe('98XXXXX001');
+  });
+
+  it('blocks the no-DRM development video in production unless DEMO_MODE is on', async () => {
+    const env = h.app.get<ApiEnv>(API_ENV);
+    const video = h.app.get(VideoProviderService);
+    const original = { nodeEnv: env.NODE_ENV, demoMode: env.DEMO_MODE };
+    const subject = { provider: 'DEV_LOCAL' as const, externalId: 'dev/videos/t-1-1.mp4' };
+    try {
+      env.NODE_ENV = 'production';
+      env.DEMO_MODE = false;
+      await expect(
+        video.playbackSource(subject, { watermark: 'x' }, 'https://x/stream'),
+      ).rejects.toThrow('not available yet');
+      env.DEMO_MODE = true;
+      await expect(
+        video.playbackSource(subject, { watermark: 'x' }, 'https://x/stream'),
+      ).resolves.toMatchObject({ kind: 'simulated' });
+    } finally {
+      env.NODE_ENV = original.nodeEnv;
+      env.DEMO_MODE = original.demoMode;
+    }
   });
 
   it('plays a development MP4 from storage with byte ranges, or a silent timer when there is none', async () => {
