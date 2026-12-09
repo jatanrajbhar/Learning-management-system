@@ -1,0 +1,8 @@
+{
+  "extends": "@codeforge/config/tsconfig/nestjs.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "dist"
+  },
+  "include": ["src", "vitest.config.ts"]
+}

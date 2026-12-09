@@ -1,0 +1,16 @@
+{
+  "extends": "@codeforge/config/tsconfig/library.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "noEmit": true,
+    "verbatimModuleSyntax": false
+  },
+  "include": [
+    "src",
+    "prisma/seed.ts",
+    "prisma/seed-data.ts",
+    "prisma/bootstrap.ts",
+    "prisma/roles.ts",
+    "prisma.config.ts"
+  ]
+}

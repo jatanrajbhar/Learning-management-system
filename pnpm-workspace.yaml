@@ -1,0 +1,23 @@
+packages:
+  - apps/*
+  - services/*
+  - packages/*
+  - e2e
+
+# pnpm 10 does not run dependency install scripts unless they are listed here.
+onlyBuiltDependencies:
+  - '@prisma/engines'
+  - '@swc/core'
+  - argon2
+  - esbuild
+  - prisma
+  - sharp
+  - unrs-resolver
+
+# Warn (not fail) on engine mismatches; recommended Node is 24.15+ (see README).
+engineStrict: false
+autoInstallPeers: true
+
+# Security fix (GHSA-7589-6fvf-x4pw) inside Prisma's CLI config loader; same major version.
+overrides:
+  effect: 3.22.5

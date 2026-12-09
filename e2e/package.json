@@ -1,0 +1,31 @@
+{
+  "name": "@codeforge/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "End-to-end (Playwright), accessibility (axe) and performance (Lighthouse) checks against production builds.",
+  "author": "Jatan Rajbhar",
+  "license": "UNLICENSED",
+  "scripts": {
+    "build:apps": "node scripts/build.mjs",
+    "prepare:db": "node scripts/prepare.mjs",
+    "lighthouse": "node scripts/lighthouse.mjs",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "serve": "node scripts/serve.mjs",
+    "e2e": "node scripts/prepare.mjs && playwright test",
+    "e2e:journey": "node scripts/prepare.mjs && playwright test journey",
+    "e2e:a11y": "node scripts/prepare.mjs && playwright test accessibility"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.0",
+    "@codeforge/config": "workspace:*",
+    "@codeforge/db": "workspace:*",
+    "@playwright/test": "1.65.1",
+    "@types/node": "24.19.2",
+    "chrome-launcher": "1.2.3",
+    "eslint": "9.39.5",
+    "lighthouse": "13.6.0",
+    "typescript": "6.0.3"
+  }
+}

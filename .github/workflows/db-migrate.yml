@@ -1,0 +1,48 @@
+# Applies pending Prisma migrations to the production database (Supabase).
+# Runs when a new migration lands on main, or by hand from the Actions tab.
+# Needs the repository secret DATABASE_URL: the Supabase *session pooler* URL ending in
+# ?sslmode=require (docs/DEPLOYMENT.md, step 2). Migrations are additive by convention, so the
+# running API keeps working while they apply.
+name: Database migrations
+
+on:
+  push:
+    branches: [main]
+    paths: ['packages/db/prisma/migrations/**']
+  workflow_dispatch:
+
+concurrency:
+  group: db-migrate
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    # A GitHub environment, so the secret can be scoped and approvals required if wanted.
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install the database package
+        run: pnpm install --frozen-lockfile --filter @codeforge/db...
+
+      - name: Apply migrations
+        working-directory: packages/db
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::Set the DATABASE_URL secret in the 'production' environment first."
+            exit 1
+          fi
+          pnpm exec prisma migrate deploy

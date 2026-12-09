@@ -1,0 +1,1515 @@
+// Webwright Academy — data model. Source of truth: docs/SPEC.md.
+//
+// Conventions
+// - Money is always integer paise (Int). Never floats.
+// - GST state codes are the two-digit codes used in GSTINs (see @codeforge/validation GST_STATES).
+// - Students (User) and staff (AdminUser) are separate tables: a student can never become an admin.
+// - Timestamps are UTC; display in IST.
+// - Rows that money, audit or quiz history depend on are never hard-deleted (archivedAt / revokedAt).
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================================================
+// Identity & access — students
+// ============================================================================
+
+enum UserStatus {
+  ACTIVE
+  BLOCKED
+  DELETED
+}
+
+enum Profession {
+  SOFTWARE_DEVELOPER
+  CAREER_SWITCHER
+  CS_STUDENT
+  BOOTCAMP_GRADUATE
+  DESIGNER
+  FREELANCER
+  IT_PROFESSIONAL
+  STUDENT
+  OTHER
+}
+
+model User {
+  id                  String     @id @default(uuid(7)) @db.Uuid
+  email               String     @unique
+  emailVerifiedAt     DateTime?
+  passwordHash        String
+  /// Full name exactly as it should appear on the certificate (SPEC §2.1).
+  fullName            String
+  /// Set when the student confirms the spelling before the first certificate; admin may still correct it.
+  nameLockedAt        DateTime?
+  /// Optional leaderboard nickname; default display is first name + last initial (SPEC §2.7).
+  nickname            String?
+  /// E.164, e.g. +919876543210
+  mobile              String
+  stateCode           String     @db.Char(2)
+  profession          Profession
+  referralCode        String     @unique
+  status              UserStatus @default(ACTIVE)
+  blockedAt           DateTime?
+  blockedReason       String?
+  isTest              Boolean    @default(false)
+  leaderboardExcluded Boolean    @default(false)
+  lastLoginAt         DateTime?
+  deletedAt           DateTime?
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  sessions          UserSession[]
+  loginEvents       LoginEvent[]
+  authTokens        AuthToken[]
+  consents          Consent[]
+  dataRequests      DataRequest[]
+  entitlements      Entitlement[]
+  orders            Order[]
+  couponRedemptions CouponRedemption[]
+  lessonProgress    LessonProgress[]
+  watchSessions     WatchSession[]
+  quizAttempts      QuizAttempt[]
+  certificates      Certificate[]
+  liveAttendance    LiveAttendance[]
+  feedback          Feedback[]
+  chatMessages      ChatMessage[]
+  chatMutes         ChatMute[]
+  liveRemovals      LiveRemoval[]
+  referralsMade     Referral[]         @relation("Referrer")
+  referredBy        Referral?          @relation("Referee")
+  referralRewards   ReferralReward[]
+  lessonNotes       LessonNote[]
+  doubts            Doubt[]
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+/// Server-side sessions live in Redis; this table mirrors them for the device limit,
+/// "active sessions" list and "sign out everywhere".
+model UserSession {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  userId        String    @db.Uuid
+  /// SHA-256 of the opaque session id held in the cookie. The raw id is never stored.
+  sessionHash   String    @unique
+  rememberMe    Boolean
+  /// SHA-256 of the long-lived device cookie. A login whose device hash has never been seen
+  /// for this user triggers the "new sign-in" email (SPEC §2.1).
+  deviceHash    String?
+  deviceLabel   String?
+  userAgent     String?
+  ipAddress     String?
+  createdAt     DateTime  @default(now())
+  lastSeenAt    DateTime  @default(now())
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  revokedReason String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([userId, deviceHash])
+}
+
+enum LoginOutcome {
+  SUCCESS
+  BAD_CREDENTIALS
+  BLOCKED
+  RATE_LIMITED
+  TOTP_FAILED
+}
+
+model LoginEvent {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  userId      String?      @db.Uuid
+  adminUserId String?      @db.Uuid
+  /// The identifier that was attempted (lower-cased email).
+  identifier  String
+  outcome     LoginOutcome
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime     @default(now())
+
+  user      User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
+  adminUser AdminUser? @relation(fields: [adminUserId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([adminUserId, createdAt])
+  @@index([identifier, createdAt])
+}
+
+enum AuthTokenType {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+/// Single-use tokens. Only the SHA-256 hash is stored (SPEC §2.1).
+model AuthToken {
+  id          String        @id @default(uuid(7)) @db.Uuid
+  userId      String        @db.Uuid
+  type        AuthTokenType
+  tokenHash   String        @unique
+  expiresAt   DateTime
+  usedAt      DateTime?
+  requestedIp String?
+  createdAt   DateTime      @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+}
+
+enum ConsentPurpose {
+  TERMS
+  PRIVACY
+  MARKETING_EMAIL
+}
+
+/// DPDP: consent recorded with timestamp and the exact policy version shown.
+model Consent {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  userId            String         @db.Uuid
+  purpose           ConsentPurpose
+  granted           Boolean
+  documentVersionId String?        @db.Uuid
+  ipAddress         String?
+  userAgent         String?
+  createdAt         DateTime       @default(now())
+
+  user            User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  documentVersion LegalDocumentVersion? @relation(fields: [documentVersionId], references: [id])
+
+  @@index([userId, purpose])
+}
+
+enum DataRequestType {
+  EXPORT
+  DELETE
+}
+
+enum DataRequestStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  REJECTED
+}
+
+/// DPDP "download my data" / "delete my account" requests, routed to the ADMIN queue.
+model DataRequest {
+  id                String            @id @default(uuid(7)) @db.Uuid
+  userId            String            @db.Uuid
+  type              DataRequestType
+  status            DataRequestStatus @default(PENDING)
+  notes             String?
+  exportFileKey     String?
+  resolvedByAdminId String?           @db.Uuid
+  requestedAt       DateTime          @default(now())
+  resolvedAt        DateTime?
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resolvedBy AdminUser? @relation(fields: [resolvedByAdminId], references: [id])
+
+  @@index([status, requestedAt])
+}
+
+// ============================================================================
+// Identity & access — staff
+// ============================================================================
+
+enum AdminStatus {
+  ACTIVE
+  DISABLED
+}
+
+/// Role-based permissions. Permissions are strings such as "courses.write", "students.read".
+model Role {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  name        String   @unique
+  description String?
+  permissions String[]
+  /// System roles (Super Admin, Faculty, Support) cannot be deleted.
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  admins AdminUser[]
+}
+
+model AdminUser {
+  id                 String      @id @default(uuid(7)) @db.Uuid
+  email              String      @unique
+  passwordHash       String
+  fullName           String
+  roleId             String      @db.Uuid
+  status             AdminStatus @default(ACTIVE)
+  /// AES-256-GCM encrypted TOTP secret. TOTP is mandatory: no access until enrolled.
+  totpSecretEnc      String?
+  totpEnabledAt      DateTime?
+  /// Hashes of one-time recovery codes.
+  recoveryCodeHashes String[]
+  lastLoginAt        DateTime?
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  role                 Role                   @relation(fields: [roleId], references: [id])
+  sessions             AdminSession[]
+  loginEvents          LoginEvent[]
+  facultyProfile       FacultyProfile?
+  auditLogs            AuditLog[]
+  hostedLiveClasses    LiveClass[]
+  chatMessages         ChatMessage[]          @relation("ChatAuthorAdmin")
+  pinnedMessages       ChatMessage[]          @relation("ChatPinnedBy")
+  deletedMessages      ChatMessage[]          @relation("ChatDeletedBy")
+  mutesIssued          ChatMute[]             @relation("MutedBy")
+  mutesLifted          ChatMute[]             @relation("MuteLiftedBy")
+  removalsIssued       LiveRemoval[]
+  moderationActions    ModerationAction[]
+  grantedEntitlements  Entitlement[]
+  refundsCreated       Refund[]
+  couponsCreated       Coupon[]
+  assignedEnquiries    Enquiry[]
+  enquiryNotes         EnquiryNote[]
+  enquiryReplies       EnquiryReply[]
+  legalVersions        LegalDocumentVersion[]
+  announcements        Announcement[]
+  dataRequestsResolved DataRequest[]
+  certificatesRevoked  Certificate[]
+  settingsUpdated      Setting[]
+  feedbackReviewed     Feedback[]
+  doubtReplies         DoubtReply[]
+}
+
+model AdminSession {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  adminUserId String    @db.Uuid
+  sessionHash String    @unique
+  userAgent   String?
+  ipAddress   String?
+  createdAt   DateTime  @default(now())
+  lastSeenAt  DateTime  @default(now())
+  expiresAt   DateTime
+  revokedAt   DateTime?
+
+  adminUser AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+
+  @@index([adminUserId, revokedAt])
+}
+
+/// Every admin action (SPEC §3).
+model AuditLog {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  adminUserId String?  @db.Uuid
+  /// e.g. "entitlement.grant", "coupon.update", "chat.mute"
+  action      String
+  entityType  String
+  entityId    String?
+  before      Json?
+  after       Json?
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+
+  adminUser AdminUser? @relation(fields: [adminUserId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([adminUserId, createdAt])
+  @@index([createdAt])
+}
+
+/// Public faculty profile (SITE). Optionally linked to a staff login for "Go Live".
+model FacultyProfile {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  adminUserId String?  @unique @db.Uuid
+  slug        String   @unique
+  name        String
+  designation String
+  bio         String
+  /// S3 key of a real photograph. Null = render the neutral placeholder.
+  photoKey    String?
+  position    Int      @default(0)
+  published   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  adminUser AdminUser?      @relation(fields: [adminUserId], references: [id], onDelete: SetNull)
+  courses   CourseFaculty[]
+}
+
+// ============================================================================
+// Catalogue & content
+// ============================================================================
+
+enum CourseStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum ContentStatus {
+  DRAFT
+  PUBLISHED
+}
+
+model Course {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  slug             String       @unique
+  title            String
+  subtitle         String?
+  description      String
+  status           CourseStatus @default(DRAFT)
+  pricePaise       Int
+  /// SPEC §2.13: prices can be configured as GST-inclusive or exclusive.
+  priceIncludesGst Boolean      @default(true)
+  /// Access period granted by a purchase.
+  validityDays     Int
+  position         Int          @default(0)
+  publishedAt      DateTime?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  chapters      Chapter[]
+  faculty       CourseFaculty[]
+  entitlements  Entitlement[]
+  orders        Order[]
+  couponCourses CouponCourse[]
+  liveClasses   LiveClass[]
+  certificates  Certificate[]
+  announcements Announcement[]
+  feedback      Feedback[]
+  doubts        Doubt[]
+}
+
+model CourseFaculty {
+  courseId  String @db.Uuid
+  facultyId String @db.Uuid
+  position  Int    @default(0)
+
+  course  Course         @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  faculty FacultyProfile @relation(fields: [facultyId], references: [id], onDelete: Cascade)
+
+  @@id([courseId, facultyId])
+}
+
+model Chapter {
+  id        String        @id @default(uuid(7)) @db.Uuid
+  courseId  String        @db.Uuid
+  /// Display and unlock order. Not unique, so drag-and-drop reordering can run in one transaction.
+  position  Int
+  title     String
+  summary   String?
+  status    ContentStatus @default(DRAFT)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  course      Course       @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  subChapters SubChapter[]
+
+  @@index([courseId, position])
+}
+
+enum SubChapterKind {
+  LESSON
+  LIVE_RECORDING
+}
+
+model SubChapter {
+  id           String         @id @default(uuid(7)) @db.Uuid
+  chapterId    String         @db.Uuid
+  position     Int
+  title        String
+  summary      String?
+  kind         SubChapterKind @default(LESSON)
+  /// Required sub-chapters gate the next one and count towards the certificate.
+  /// Recordings attached from live classes default to optional (plan decision D1).
+  isRequired   Boolean        @default(true)
+  status       ContentStatus  @default(DRAFT)
+  videoAssetId String?        @unique @db.Uuid
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  chapter         Chapter          @relation(fields: [chapterId], references: [id], onDelete: Restrict)
+  video           VideoAsset?      @relation(fields: [videoAssetId], references: [id])
+  resources       Resource[]
+  quiz            Quiz?
+  lessonProgress  LessonProgress[]
+  watchSessions   WatchSession[]
+  sourceLiveClass LiveClass?       @relation("RecordingSubChapter")
+  notes           LessonNote[]
+  doubts          Doubt[]
+
+  @@index([chapterId, position])
+}
+
+enum VideoProvider {
+  VDOCIPHER
+  /// Local development only: plain MP4 from MinIO, no DRM. Refused in production.
+  DEV_LOCAL
+}
+
+enum VideoAssetStatus {
+  PENDING
+  PROCESSING
+  READY
+  FAILED
+}
+
+model VideoAsset {
+  id          String           @id @default(uuid(7)) @db.Uuid
+  provider    VideoProvider
+  /// VdoCipher video id, or the S3 key for DEV_LOCAL.
+  externalId  String
+  title       String
+  durationSec Int
+  status      VideoAssetStatus @default(PENDING)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  subChapter         SubChapter?
+  liveClassRecording LiveClass?  @relation("RecordingVideo")
+
+  @@unique([provider, externalId])
+}
+
+/// Study PDFs. Streamed through the API with per-page stamping — never public URLs.
+model Resource {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  subChapterId  String   @db.Uuid
+  title         String
+  fileKey       String
+  fileSizeBytes Int
+  pageCount     Int?
+  position      Int      @default(0)
+  createdAt     DateTime @default(now())
+
+  subChapter SubChapter @relation(fields: [subChapterId], references: [id], onDelete: Cascade)
+
+  @@index([subChapterId, position])
+}
+
+/// One quiz per sub-chapter: 6 active questions, 3 drawn per attempt, pass at 2 (SPEC §2.6).
+/// The fixed numbers live in @codeforge/validation QUIZ; "failures before rewatch" is a Setting.
+model Quiz {
+  id           String        @id @default(uuid(7)) @db.Uuid
+  subChapterId String        @unique @db.Uuid
+  status       ContentStatus @default(DRAFT)
+  publishedAt  DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  subChapter SubChapter    @relation(fields: [subChapterId], references: [id], onDelete: Cascade)
+  questions  Question[]
+  attempts   QuizAttempt[]
+}
+
+model Question {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  quizId      String    @db.Uuid
+  position    Int
+  prompt      String
+  explanation String?
+  /// Attempted questions are archived, never deleted. Changing the correct answer archives the
+  /// question and creates a replacement, so past attempts stay accurate (plan decision D3).
+  archivedAt  DateTime?
+  replacesId  String?   @unique @db.Uuid
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  quiz       Quiz             @relation(fields: [quizId], references: [id], onDelete: Restrict)
+  replaces   Question?        @relation("QuestionVersion", fields: [replacesId], references: [id])
+  replacedBy Question?        @relation("QuestionVersion")
+  options    QuestionOption[]
+  answers    AttemptAnswer[]
+
+  @@index([quizId, archivedAt])
+}
+
+model QuestionOption {
+  id         String  @id @default(uuid(7)) @db.Uuid
+  questionId String  @db.Uuid
+  position   Int
+  text       String
+  /// Never serialised to the browser before the student has answered (CLAUDE.md).
+  isCorrect  Boolean
+
+  question        Question        @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  selectedAnswers AttemptAnswer[]
+
+  @@unique([questionId, position])
+}
+
+// ============================================================================
+// Commerce
+// ============================================================================
+
+enum CouponType {
+  /// value = whole percent (1–100)
+  PERCENT
+  /// value = paise
+  FLAT
+}
+
+model Coupon {
+  id                  String     @id @default(uuid(7)) @db.Uuid
+  code                String     @unique
+  description         String?
+  type                CouponType
+  value               Int
+  maxDiscountPaise    Int?
+  minOrderPaise       Int?
+  validFrom           DateTime?
+  validUntil          DateTime?
+  /// Total redemptions allowed across all users. Null = unlimited.
+  usageLimit          Int?
+  perUserLimit        Int        @default(1)
+  firstPurchaseOnly   Boolean    @default(false)
+  /// Shown as a discreet banner on the SITE pricing page.
+  showOnPricing       Boolean    @default(false)
+  appliesToAllCourses Boolean    @default(false)
+  active              Boolean    @default(true)
+  createdByAdminId    String?    @db.Uuid
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  createdBy   AdminUser?         @relation(fields: [createdByAdminId], references: [id], onDelete: SetNull)
+  courses     CouponCourse[]
+  redemptions CouponRedemption[]
+  orders      Order[]
+}
+
+model CouponCourse {
+  couponId String @db.Uuid
+  courseId String @db.Uuid
+
+  coupon Coupon @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@id([couponId, courseId])
+}
+
+/// Created only when an order is paid (or fully discounted), inside the same transaction.
+model CouponRedemption {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  couponId      String   @db.Uuid
+  userId        String   @db.Uuid
+  orderId       String   @unique @db.Uuid
+  discountPaise Int
+  createdAt     DateTime @default(now())
+
+  coupon Coupon @relation(fields: [couponId], references: [id], onDelete: Restrict)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  order  Order  @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([couponId])
+  @@index([userId, couponId])
+}
+
+enum OrderStatus {
+  CREATED
+  PAID
+  FAILED
+  CANCELLED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum TaxMode {
+  /// Supplier state == place of supply → CGST + SGST
+  INTRA_STATE
+  /// → IGST
+  INTER_STATE
+}
+
+/// All amounts are a frozen snapshot at order time.
+model Order {
+  id                     String      @id @default(uuid(7)) @db.Uuid
+  /// Human-readable reference shown to the student, e.g. CFA-ORD-2026-000123.
+  reference              String      @unique
+  userId                 String      @db.Uuid
+  courseId               String      @db.Uuid
+  couponId               String?     @db.Uuid
+  status                 OrderStatus @default(CREATED)
+  currency               String      @default("INR") @db.Char(3)
+  listPricePaise         Int
+  priceIncludesGst       Boolean
+  discountPaise          Int         @default(0)
+  taxablePaise           Int
+  gstRateBps             Int
+  taxMode                TaxMode
+  cgstPaise              Int         @default(0)
+  sgstPaise              Int         @default(0)
+  igstPaise              Int         @default(0)
+  totalPaise             Int
+  placeOfSupplyStateCode String      @db.Char(2)
+  buyerGstin             String?
+  buyerLegalName         String?
+  /// Business buyers only (printed on the invoice with their GSTIN).
+  buyerAddress           String?
+  razorpayOrderId        String?     @unique
+  createdAt              DateTime    @default(now())
+  paidAt                 DateTime?
+  updatedAt              DateTime    @updatedAt
+
+  user        User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  course      Course            @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  coupon      Coupon?           @relation(fields: [couponId], references: [id], onDelete: Restrict)
+  payments    Payment[]
+  invoice     Invoice?
+  refunds     Refund[]
+  redemption  CouponRedemption?
+  entitlement Entitlement?
+  referrals   Referral[]
+
+  @@index([userId, status])
+  @@index([status, createdAt])
+}
+
+enum PaymentStatus {
+  CREATED
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  REFUNDED
+}
+
+model Payment {
+  id                String        @id @default(uuid(7)) @db.Uuid
+  orderId           String        @db.Uuid
+  razorpayPaymentId String        @unique
+  status            PaymentStatus
+  method            String?
+  amountPaise       Int
+  errorCode         String?
+  errorDescription  String?
+  raw               Json?
+  createdAt         DateTime      @default(now())
+  capturedAt        DateTime?
+
+  order   Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  refunds Refund[]
+
+  @@index([orderId])
+}
+
+/// Idempotency for Razorpay and LiveKit webhooks: an event id is processed at most once.
+model WebhookEvent {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  provider    String
+  eventId     String
+  eventType   String
+  payload     Json
+  receivedAt  DateTime  @default(now())
+  processedAt DateTime?
+  error       String?
+
+  @@unique([provider, eventId])
+  @@index([provider, processedAt])
+}
+
+/// Consecutive number series: invoices and credit notes per financial year ("2026-27"),
+/// certificates per calendar year ("2026"). Incremented with SELECT ... FOR UPDATE.
+model SequenceCounter {
+  series     String
+  period     String
+  nextNumber Int    @default(1)
+
+  @@id([series, period])
+}
+
+/// Immutable tax invoice. Supplier and buyer details are snapshotted at issue time.
+model Invoice {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  orderId           String    @unique @db.Uuid
+  invoiceNumber     String    @unique
+  financialYear     String
+  issuedAt          DateTime  @default(now())
+  supplierLegalName String
+  supplierGstin     String
+  supplierAddress   String
+  supplierStateCode String    @db.Char(2)
+  buyerName         String
+  buyerEmail        String
+  buyerGstin        String?
+  buyerAddress      String?
+  buyerStateCode    String    @db.Char(2)
+  sacCode           String
+  description       String
+  listPricePaise    Int
+  discountPaise     Int
+  taxablePaise      Int
+  gstRateBps        Int
+  cgstPaise         Int
+  sgstPaise         Int
+  igstPaise         Int
+  totalPaise        Int
+  pdfKey            String?
+  emailedAt         DateTime?
+  /// Issued before the company details were set in ADMIN: printed as a specimen, not a valid tax document.
+  isSpecimen        Boolean   @default(false)
+
+  order       Order        @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  creditNotes CreditNote[]
+}
+
+enum RefundStatus {
+  PENDING
+  PROCESSED
+  FAILED
+}
+
+model Refund {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  orderId          String       @db.Uuid
+  paymentId        String?      @db.Uuid
+  amountPaise      Int
+  reason           String
+  status           RefundStatus @default(PENDING)
+  razorpayRefundId String?      @unique
+  /// Whether the entitlement was revoked as part of this refund.
+  revokedAccess    Boolean      @default(true)
+  createdByAdminId String?      @db.Uuid
+  createdAt        DateTime     @default(now())
+  processedAt      DateTime?
+
+  order      Order       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  payment    Payment?    @relation(fields: [paymentId], references: [id])
+  createdBy  AdminUser?  @relation(fields: [createdByAdminId], references: [id], onDelete: SetNull)
+  creditNote CreditNote?
+
+  @@index([orderId])
+}
+
+model CreditNote {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  invoiceId        String    @db.Uuid
+  refundId         String    @unique @db.Uuid
+  creditNoteNumber String    @unique
+  financialYear    String
+  issuedAt         DateTime  @default(now())
+  taxablePaise     Int
+  cgstPaise        Int
+  sgstPaise        Int
+  igstPaise        Int
+  totalPaise       Int
+  reason           String
+  pdfKey           String?
+  emailedAt        DateTime?
+  isSpecimen       Boolean   @default(false)
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  refund  Refund  @relation(fields: [refundId], references: [id], onDelete: Restrict)
+}
+
+enum EntitlementSource {
+  PAYMENT
+  ADMIN_GRANT
+  /// 100% coupon — no Razorpay payment (plan decision D4)
+  COUPON_FULL
+}
+
+/// The single record that decides access to content (SPEC §2.2).
+model Entitlement {
+  id               String            @id @default(uuid(7)) @db.Uuid
+  userId           String            @db.Uuid
+  courseId         String            @db.Uuid
+  source           EntitlementSource
+  orderId          String?           @unique @db.Uuid
+  grantedByAdminId String?           @db.Uuid
+  validFrom        DateTime
+  validUntil       DateTime
+  revokedAt        DateTime?
+  revokedReason    String?
+  note             String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  course    Course     @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  order     Order?     @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  grantedBy AdminUser? @relation(fields: [grantedByAdminId], references: [id], onDelete: SetNull)
+
+  @@index([userId, courseId, validUntil])
+  @@index([courseId, validUntil])
+}
+
+// ============================================================================
+// Learning progress, quizzes, certificates
+// ============================================================================
+
+/// One row per student per sub-chapter. Heartbeats are aggregated in Redis and
+/// checkpointed here (plan decision D10).
+model LessonProgress {
+  id                      String    @id @default(uuid(7)) @db.Uuid
+  userId                  String    @db.Uuid
+  subChapterId            String    @db.Uuid
+  /// Forward seeking is blocked beyond this point (SPEC §2.5).
+  furthestPositionSec     Int       @default(0)
+  /// Resume position.
+  lastPositionSec         Int       @default(0)
+  /// Merged watched intervals, e.g. [[0,120],[130,600]] (seconds).
+  watchedSegments         Json      @default("[]")
+  /// Unique seconds covered by watchedSegments.
+  watchedSeconds          Int       @default(0)
+  /// Real elapsed playback time, for the plausibility check.
+  elapsedSeconds          Int       @default(0)
+  videoCompletedAt        DateTime?
+  quizPassedAt            DateTime?
+  /// Set when both video and quiz are done: unlocks the next sub-chapter.
+  completedAt             DateTime?
+  consecutiveQuizFailures Int       @default(0)
+  rewatchRequired         Boolean   @default(false)
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subChapter SubChapter @relation(fields: [subChapterId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, subChapterId])
+  @@index([subChapterId, completedAt])
+}
+
+/// One playback session (open → last heartbeat), for watch-time analytics.
+model WatchSession {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  userId          String    @db.Uuid
+  subChapterId    String    @db.Uuid
+  startedAt       DateTime  @default(now())
+  lastHeartbeatAt DateTime  @default(now())
+  endedAt         DateTime?
+  secondsWatched  Int       @default(0)
+  maxRateSeen     Float     @default(1)
+  userAgent       String?
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subChapter SubChapter @relation(fields: [subChapterId], references: [id], onDelete: Restrict)
+
+  @@index([userId, startedAt])
+  @@index([subChapterId, startedAt])
+}
+
+model QuizAttempt {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  userId         String    @db.Uuid
+  quizId         String    @db.Uuid
+  attemptNumber  Int
+  /// Leaderboard points come from first attempts only (SPEC §2.7).
+  isFirstAttempt Boolean
+  correctCount   Int       @default(0)
+  /// Null until all questions are answered.
+  passed         Boolean?
+  startedAt      DateTime  @default(now())
+  completedAt    DateTime?
+
+  user    User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  quiz    Quiz            @relation(fields: [quizId], references: [id], onDelete: Restrict)
+  answers AttemptAnswer[]
+
+  @@unique([userId, quizId, attemptNumber])
+  @@index([quizId, isFirstAttempt, completedAt])
+  @@index([userId, isFirstAttempt, completedAt])
+}
+
+/// The questions drawn for an attempt (server-side random 3 of 6), the option order shown,
+/// and the student's answer, locked once submitted.
+model AttemptAnswer {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  attemptId        String    @db.Uuid
+  questionId       String    @db.Uuid
+  position         Int
+  /// Option ids in the shuffled order displayed.
+  optionOrder      String[]
+  selectedOptionId String?   @db.Uuid
+  isCorrect        Boolean?
+  answeredAt       DateTime?
+
+  attempt        QuizAttempt     @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question       Question        @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  selectedOption QuestionOption? @relation(fields: [selectedOptionId], references: [id], onDelete: Restrict)
+
+  @@unique([attemptId, position])
+  @@unique([attemptId, questionId])
+  @@index([questionId, isCorrect])
+}
+
+model Certificate {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  /// CFA-YYYY-000001
+  certificateNumber String    @unique
+  /// Random public id used in SITE /verify/{id} and the QR code.
+  verificationId    String    @unique
+  userId            String    @db.Uuid
+  courseId          String    @db.Uuid
+  nameOnCertificate String
+  completedAt       DateTime
+  issuedAt          DateTime  @default(now())
+  pdfKey            String?
+  emailedAt         DateTime?
+  revokedAt         DateTime?
+  revokedReason     String?
+  revokedByAdminId  String?   @db.Uuid
+  /// Reissue chain: the certificate this one replaces.
+  replacesId        String?   @unique @db.Uuid
+
+  user       User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  course     Course       @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  revokedBy  AdminUser?   @relation(fields: [revokedByAdminId], references: [id], onDelete: SetNull)
+  replaces   Certificate? @relation("CertificateReissue", fields: [replacesId], references: [id])
+  replacedBy Certificate? @relation("CertificateReissue")
+
+  @@index([userId, courseId])
+}
+
+// ============================================================================
+// Live classes & chat
+// ============================================================================
+
+enum LiveClassStatus {
+  SCHEDULED
+  LIVE
+  ENDED
+  CANCELLED
+}
+
+enum RecordingStatus {
+  NONE
+  RECORDING
+  PROCESSING
+  READY
+  ATTACHED
+  FAILED
+}
+
+model LiveClass {
+  id                    String          @id @default(uuid(7)) @db.Uuid
+  courseId              String          @db.Uuid
+  hostAdminId           String          @db.Uuid
+  title                 String
+  description           String?
+  scheduledStartAt      DateTime
+  scheduledDurationMin  Int
+  status                LiveClassStatus @default(SCHEDULED)
+  roomName              String          @unique
+  actualStartAt         DateTime?
+  actualEndAt           DateTime?
+  cancelledAt           DateTime?
+  chatLocked            Boolean         @default(false)
+  slowModeSeconds       Int             @default(0)
+  reminder24hSentAt     DateTime?
+  reminder15mSentAt     DateTime?
+  recordingStatus       RecordingStatus @default(NONE)
+  recordingEgressId     String?
+  recordingFileKey      String?
+  recordingStartedAt    DateTime?
+  /// From Egress when the recording finishes; used when it is attached as a sub-chapter.
+  recordingDurationSec  Int?
+  recordingVideoAssetId String?         @unique @db.Uuid
+  recordingSubChapterId String?         @unique @db.Uuid
+  /// Cached after the class ends; live values come from Redis.
+  peakConcurrentViewers Int?
+  uniqueViewers         Int?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+
+  course              Course             @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  host                AdminUser          @relation(fields: [hostAdminId], references: [id], onDelete: Restrict)
+  recordingVideo      VideoAsset?        @relation("RecordingVideo", fields: [recordingVideoAssetId], references: [id])
+  recordingSubChapter SubChapter?        @relation("RecordingSubChapter", fields: [recordingSubChapterId], references: [id])
+  attendance          LiveAttendance[]
+  messages            ChatMessage[]
+  mutes               ChatMute[]
+  removals            LiveRemoval[]
+  moderationActions   ModerationAction[]
+
+  @@index([courseId, scheduledStartAt])
+  @@index([status, scheduledStartAt])
+}
+
+/// One row per join → leave segment (from LiveKit webhooks).
+model LiveAttendance {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  liveClassId String    @db.Uuid
+  userId      String    @db.Uuid
+  joinedAt    DateTime
+  leftAt      DateTime?
+
+  liveClass LiveClass @relation(fields: [liveClassId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([liveClassId, userId])
+  @@index([userId, joinedAt])
+}
+
+/// Author is either a student (userId) or staff (adminUserId) — exactly one is set.
+model ChatMessage {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  liveClassId      String    @db.Uuid
+  userId           String?   @db.Uuid
+  adminUserId      String?   @db.Uuid
+  body             String    @db.VarChar(500)
+  createdAt        DateTime  @default(now())
+  pinnedAt         DateTime?
+  pinnedByAdminId  String?   @db.Uuid
+  deletedAt        DateTime?
+  deletedByAdminId String?   @db.Uuid
+
+  liveClass         LiveClass          @relation(fields: [liveClassId], references: [id], onDelete: Cascade)
+  user              User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+  adminUser         AdminUser?         @relation("ChatAuthorAdmin", fields: [adminUserId], references: [id], onDelete: SetNull)
+  pinnedBy          AdminUser?         @relation("ChatPinnedBy", fields: [pinnedByAdminId], references: [id], onDelete: SetNull)
+  deletedBy         AdminUser?         @relation("ChatDeletedBy", fields: [deletedByAdminId], references: [id], onDelete: SetNull)
+  moderationActions ModerationAction[]
+
+  @@index([liveClassId, createdAt])
+}
+
+enum MuteScope {
+  /// This live class only (liveClassId set)
+  SESSION
+  /// All live classes until lifted
+  PERMANENT
+}
+
+model ChatMute {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  userId          String    @db.Uuid
+  scope           MuteScope
+  liveClassId     String?   @db.Uuid
+  reason          String?
+  mutedByAdminId  String    @db.Uuid
+  createdAt       DateTime  @default(now())
+  liftedAt        DateTime?
+  liftedByAdminId String?   @db.Uuid
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  liveClass LiveClass? @relation(fields: [liveClassId], references: [id], onDelete: Cascade)
+  mutedBy   AdminUser  @relation("MutedBy", fields: [mutedByAdminId], references: [id], onDelete: Restrict)
+  liftedBy  AdminUser? @relation("MuteLiftedBy", fields: [liftedByAdminId], references: [id], onDelete: SetNull)
+
+  @@index([userId, liftedAt])
+  @@index([liveClassId, liftedAt])
+}
+
+/// "Remove from session": the API refuses new LiveKit tokens for this class (plan decision D7).
+model LiveRemoval {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  liveClassId      String   @db.Uuid
+  userId           String   @db.Uuid
+  removedByAdminId String   @db.Uuid
+  reason           String?
+  createdAt        DateTime @default(now())
+
+  liveClass LiveClass @relation(fields: [liveClassId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  removedBy AdminUser @relation(fields: [removedByAdminId], references: [id], onDelete: Restrict)
+
+  @@unique([liveClassId, userId])
+}
+
+enum ModerationActionType {
+  MUTE
+  UNMUTE
+  DELETE_MESSAGE
+  PIN_MESSAGE
+  UNPIN_MESSAGE
+  SLOW_MODE
+  LOCK_CHAT
+  UNLOCK_CHAT
+  REMOVE_FROM_SESSION
+}
+
+model ModerationAction {
+  id              String               @id @default(uuid(7)) @db.Uuid
+  liveClassId     String               @db.Uuid
+  adminUserId     String               @db.Uuid
+  type            ModerationActionType
+  targetUserId    String?              @db.Uuid
+  targetMessageId String?              @db.Uuid
+  details         Json?
+  createdAt       DateTime             @default(now())
+
+  liveClass     LiveClass    @relation(fields: [liveClassId], references: [id], onDelete: Cascade)
+  adminUser     AdminUser    @relation(fields: [adminUserId], references: [id], onDelete: Restrict)
+  targetMessage ChatMessage? @relation(fields: [targetMessageId], references: [id], onDelete: SetNull)
+
+  @@index([liveClassId, createdAt])
+}
+
+// ============================================================================
+// Referrals (SPEC §2.11)
+// ============================================================================
+
+enum ReferralStatus {
+  REGISTERED
+  SUBSCRIBED
+  VOID
+}
+
+model Referral {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  referrerId        String         @db.Uuid
+  /// One referrer per user.
+  refereeId         String         @unique @db.Uuid
+  codeUsed          String
+  status            ReferralStatus @default(REGISTERED)
+  subscribedAt      DateTime?
+  qualifyingOrderId String?        @db.Uuid
+  /// Same phone / device as the referrer, etc. Flagged referrals need admin review.
+  flagged           Boolean        @default(false)
+  flagReasons       String[]
+  createdAt         DateTime       @default(now())
+
+  referrer        User             @relation("Referrer", fields: [referrerId], references: [id], onDelete: Restrict)
+  referee         User             @relation("Referee", fields: [refereeId], references: [id], onDelete: Cascade)
+  qualifyingOrder Order?           @relation(fields: [qualifyingOrderId], references: [id], onDelete: SetNull)
+  rewards         ReferralReward[]
+
+  @@index([referrerId, status])
+}
+
+enum ReferralRewardType {
+  DISCOUNT_COUPON
+  CASHBACK_CREDIT
+  ACCESS_EXTENSION
+}
+
+enum ReferralRewardRecipient {
+  REFERRER
+  REFEREE
+  BOTH
+}
+
+/// Reward rules are not decided yet: every rule is disabled until configured in ADMIN.
+model ReferralRewardRule {
+  id         String                  @id @default(uuid(7)) @db.Uuid
+  name       String
+  enabled    Boolean                 @default(false)
+  rewardType ReferralRewardType
+  recipient  ReferralRewardRecipient
+  /// Type-specific parameters (e.g. { "percentOff": 10 } or { "extensionDays": 30 }), validated with zod.
+  config     Json
+  validFrom  DateTime?
+  validUntil DateTime?
+  createdAt  DateTime                @default(now())
+  updatedAt  DateTime                @updatedAt
+
+  rewards ReferralReward[]
+}
+
+enum ReferralRewardStatus {
+  PENDING
+  ISSUED
+  CANCELLED
+}
+
+model ReferralReward {
+  id              String               @id @default(uuid(7)) @db.Uuid
+  referralId      String               @db.Uuid
+  ruleId          String               @db.Uuid
+  recipientUserId String               @db.Uuid
+  status          ReferralRewardStatus @default(PENDING)
+  details         Json?
+  issuedAt        DateTime?
+  createdAt       DateTime             @default(now())
+
+  referral  Referral           @relation(fields: [referralId], references: [id], onDelete: Cascade)
+  rule      ReferralRewardRule @relation(fields: [ruleId], references: [id], onDelete: Restrict)
+  recipient User               @relation(fields: [recipientUserId], references: [id], onDelete: Cascade)
+
+  @@unique([referralId, ruleId, recipientUserId])
+}
+
+// ============================================================================
+// CMS, enquiries, settings, email
+// ============================================================================
+
+model FaqCategory {
+  id       String @id @default(uuid(7)) @db.Uuid
+  slug     String @unique
+  name     String
+  position Int    @default(0)
+
+  faqs Faq[]
+}
+
+model Faq {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  categoryId String   @db.Uuid
+  question   String
+  /// Markdown
+  answer     String
+  position   Int      @default(0)
+  published  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  category FaqCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@index([categoryId, position])
+}
+
+/// Terms, Privacy, Refund, ... (SPEC §1). Versioned; consents reference a version.
+model LegalDocument {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  slug      String   @unique
+  title     String
+  /// One line shown on the /legal index.
+  summary   String?
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  versions LegalDocumentVersion[]
+}
+
+model LegalDocumentVersion {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  documentId       String    @db.Uuid
+  version          Int
+  /// Markdown
+  body             String
+  changeSummary    String?
+  /// Shows the "DRAFT — to be reviewed by legal counsel" notice while true.
+  isDraft          Boolean   @default(true)
+  effectiveFrom    DateTime?
+  publishedAt      DateTime?
+  createdByAdminId String?   @db.Uuid
+  createdAt        DateTime  @default(now())
+
+  document  LegalDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  createdBy AdminUser?    @relation(fields: [createdByAdminId], references: [id], onDelete: SetNull)
+  consents  Consent[]
+
+  @@unique([documentId, version])
+}
+
+/// Editable homepage sections and other small CMS blocks, keyed by name.
+model ContentBlock {
+  key       String   @id
+  data      Json
+  updatedAt DateTime @updatedAt
+}
+
+model Announcement {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  /// Null = all students.
+  courseId         String?   @db.Uuid
+  title            String
+  body             String
+  publishedAt      DateTime?
+  expiresAt        DateTime?
+  createdByAdminId String?   @db.Uuid
+  createdAt        DateTime  @default(now())
+
+  course    Course?    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  createdBy AdminUser? @relation(fields: [createdByAdminId], references: [id], onDelete: SetNull)
+
+  @@index([publishedAt])
+}
+
+enum EnquiryStatus {
+  NEW
+  REPLIED
+  CLOSED
+}
+
+/// SITE "Ask a question" form → ADMIN inbox.
+model Enquiry {
+  id                String        @id @default(uuid(7)) @db.Uuid
+  name              String
+  email             String
+  phone             String?
+  profession        Profession?
+  subject           String
+  message           String
+  consentGiven      Boolean
+  status            EnquiryStatus @default(NEW)
+  assignedToAdminId String?       @db.Uuid
+  sourcePage        String?
+  ipAddress         String?
+  userAgent         String?
+  acknowledgedAt    DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  assignedTo AdminUser?     @relation(fields: [assignedToAdminId], references: [id], onDelete: SetNull)
+  notes      EnquiryNote[]
+  replies    EnquiryReply[]
+
+  @@index([status, createdAt])
+}
+
+model EnquiryNote {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  enquiryId   String   @db.Uuid
+  adminUserId String   @db.Uuid
+  body        String
+  createdAt   DateTime @default(now())
+
+  enquiry   Enquiry   @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+  adminUser AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Restrict)
+}
+
+model EnquiryReply {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  enquiryId   String   @db.Uuid
+  adminUserId String   @db.Uuid
+  subject     String
+  body        String
+  emailLogId  String?  @unique @db.Uuid
+  createdAt   DateTime @default(now())
+
+  enquiry   Enquiry   @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+  adminUser AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Restrict)
+  emailLog  EmailLog? @relation(fields: [emailLogId], references: [id])
+}
+
+enum FeedbackCategory {
+  COURSE_CONTENT
+  TEACHING
+  LIVE_CLASSES
+  PLATFORM
+  OTHER
+}
+
+enum FeedbackStatus {
+  NEW
+  REVIEWED
+}
+
+/// Student feedback (LEARN "Give feedback") → ADMIN inbox. A student can leave feedback about the
+/// platform in general, or about one course in particular.
+model Feedback {
+  id                String           @id @default(uuid(7)) @db.Uuid
+  userId            String           @db.Uuid
+  courseId          String?          @db.Uuid
+  category          FeedbackCategory
+  /// 1 (poor) to 5 (excellent).
+  rating            Int
+  message           String
+  status            FeedbackStatus   @default(NEW)
+  reviewedByAdminId String?          @db.Uuid
+  reviewedAt        DateTime?
+  adminNote         String?
+  createdAt         DateTime         @default(now())
+
+  user            User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course          Course?    @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  reviewedByAdmin AdminUser? @relation(fields: [reviewedByAdminId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+}
+
+/// Key/value settings (company & GST details, quiz and playback rules, device limit, branding,
+/// IP allow-list, certificate signature and seal keys). Values are validated with zod per key.
+model Setting {
+  key              String   @id
+  value            Json
+  updatedByAdminId String?  @db.Uuid
+  updatedAt        DateTime @updatedAt
+
+  updatedBy AdminUser? @relation(fields: [updatedByAdminId], references: [id], onDelete: SetNull)
+}
+
+model EmailTemplate {
+  key       String   @id
+  subject   String
+  /// Handlebars-style placeholders, e.g. {{fullName}}
+  bodyHtml  String
+  bodyText  String
+  updatedAt DateTime @updatedAt
+}
+
+enum EmailStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
+model EmailLog {
+  id                String      @id @default(uuid(7)) @db.Uuid
+  to                String
+  templateKey       String?
+  subject           String
+  status            EmailStatus @default(QUEUED)
+  provider          String?
+  providerMessageId String?
+  error             String?
+  createdAt         DateTime    @default(now())
+  sentAt            DateTime?
+
+  enquiryReply EnquiryReply?
+
+  @@index([to, createdAt])
+  @@index([status, createdAt])
+}
+
+/// A student's private note on a lecture, optionally pinned to a moment in the video.
+model LessonNote {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  userId       String   @db.Uuid
+  subChapterId String   @db.Uuid
+  /// Seconds into the lecture the note was taken at; null for a general note.
+  positionSec  Int?
+  body         String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subChapter SubChapter @relation(fields: [subChapterId], references: [id], onDelete: Cascade)
+
+  @@index([userId, subChapterId, createdAt])
+  @@index([userId, createdAt])
+}
+
+enum DoubtStatus {
+  /// Waiting for the academy to answer (a new question, or a student follow-up).
+  OPEN
+  /// The academy has replied.
+  ANSWERED
+  /// Settled: marked resolved by the student or closed by staff.
+  RESOLVED
+}
+
+/// A question from a student to the faculty (LEARN "Ask faculty" → ADMIN "Student questions").
+model Doubt {
+  id           String      @id @default(uuid(7)) @db.Uuid
+  userId       String      @db.Uuid
+  courseId     String?     @db.Uuid
+  /// The lecture the question is about, when asked from a lecture.
+  subChapterId String?     @db.Uuid
+  subject      String
+  body         String
+  status       DoubtStatus @default(OPEN)
+  createdAt    DateTime    @default(now())
+  /// Bumped by every reply, so the inbox can sort by latest activity.
+  updatedAt    DateTime    @default(now())
+
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course     Course?      @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  subChapter SubChapter?  @relation(fields: [subChapterId], references: [id], onDelete: SetNull)
+  replies    DoubtReply[]
+
+  @@index([status, updatedAt])
+  @@index([userId, updatedAt])
+}
+
+/// One message in a Doubt thread: from staff when adminId is set, otherwise from the student.
+model DoubtReply {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  doubtId   String   @db.Uuid
+  adminId   String?  @db.Uuid
+  body      String
+  createdAt DateTime @default(now())
+
+  doubt Doubt      @relation(fields: [doubtId], references: [id], onDelete: Cascade)
+  admin AdminUser? @relation(fields: [adminId], references: [id], onDelete: SetNull)
+
+  @@index([doubtId, createdAt])
+}

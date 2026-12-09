@@ -1,0 +1,55 @@
+# dependencies
+node_modules/
+.pnpm-store/
+
+# builds
+dist/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# generated
+packages/db/src/generated/
+
+# tooling
+.turbo/
+coverage/
+.vitest/
+*.log
+
+# env — only .env.example files are committed
+.env
+.env.*
+!.env.example
+
+# editors / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# End-to-end runs
+.next-e2e/
+e2e/test-results/
+e2e/playwright-report/
+e2e/.lighthouse/
+
+# Production
+.env.production
+infra/production/api.env
+backups/
+.docker-build-*.log
+.next-ui/
+
+# Personal working notes (kept out of the repository)
+rough.txt
+prompt to be used.txt
+.claude/scheduled_tasks.lock
+
+# Vercel CLI link files
+.vercel

@@ -1,0 +1,36 @@
+{
+  "name": "codeforge-academy",
+  "private": true,
+  "description": "Webwright Academy — monorepo for the public site, student platform, admin panel and API.",
+  "author": "Jatan Rajbhar",
+  "license": "UNLICENSED",
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "dev:site": "turbo run dev --continue --filter=@codeforge/api --filter=@codeforge/site",
+    "dev:learn": "turbo run dev --continue --filter=@codeforge/api --filter=@codeforge/learn",
+    "dev:admin": "turbo run dev --continue --filter=@codeforge/api --filter=@codeforge/admin",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "infra:up": "docker compose up -d --wait",
+    "infra:down": "docker compose down",
+    "db:generate": "pnpm --filter @codeforge/db run db:generate",
+    "db:migrate": "pnpm --filter @codeforge/db run db:migrate",
+    "db:deploy": "pnpm --filter @codeforge/db run db:deploy",
+    "db:seed": "pnpm --filter @codeforge/db run db:seed",
+    "db:reset": "pnpm --filter @codeforge/db run db:reset",
+    "db:studio": "pnpm --filter @codeforge/db run db:studio",
+    "check:copy": "node scripts/check-copy.mjs"
+  },
+  "devDependencies": {
+    "prettier": "3.9.10",
+    "turbo": "2.11.10"
+  }
+}

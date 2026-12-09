@@ -1,0 +1,166 @@
+# Production stack for one server (README → Deployment). Four hosts behind Caddy, which obtains
+# and renews HTTPS certificates automatically:
+#   webwrightacademy.com (SITE) · learn.… (LEARN) · admin.… (ADMIN) · api.… (API)
+# Object storage (S3, ap-south-1), live video (LiveKit Cloud), email, payments and VdoCipher are
+# external services configured in infra/production/api.env.
+#
+#   cp infra/production/api.env.example infra/production/api.env        # fill in
+#   cp infra/production/.env.example .env.production                    # fill in
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+
+name: codeforge-prod
+
+x-app-build: &app-build
+  context: .
+  dockerfile: infra/docker/next.Dockerfile
+  args: &app-args
+    API_INTERNAL_URL: http://api:4000
+    NEXT_PUBLIC_API_URL: https://${API_HOST:?set API_HOST}
+    NEXT_PUBLIC_SITE_URL: https://${SITE_HOST:?set SITE_HOST}
+    NEXT_PUBLIC_LEARN_URL: https://${LEARN_HOST:?set LEARN_HOST}
+    NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+    NEXT_PUBLIC_UMAMI_SCRIPT_URL: ${UMAMI_SCRIPT_URL:-}
+    NEXT_PUBLIC_UMAMI_WEBSITE_ID: ${UMAMI_WEBSITE_ID:-}
+    NEXT_PUBLIC_SOCIAL_LINKEDIN: ${SOCIAL_LINKEDIN:-}
+    NEXT_PUBLIC_SOCIAL_YOUTUBE: ${SOCIAL_YOUTUBE:-}
+    LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:-}
+
+x-app: &app
+  restart: unless-stopped
+  depends_on:
+    api:
+      condition: service_healthy
+  environment:
+    # Read again at run time by the CSP in proxy.ts.
+    LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:-}
+  # Next.js writes its page and fetch cache under .next/cache, so the file system stays writable.
+  security_opt: ['no-new-privileges:true']
+  networks: [web]
+
+services:
+  caddy:
+    image: caddy:2.10.2-alpine
+    restart: unless-stopped
+    ports: ['80:80', '443:443', '443:443/udp']
+    environment:
+      SITE_HOST: ${SITE_HOST}
+      LEARN_HOST: ${LEARN_HOST}
+      ADMIN_HOST: ${ADMIN_HOST}
+      API_HOST: ${API_HOST}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL}
+    volumes:
+      - ./infra/production/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [site, learn, admin, api]
+    networks: [web]
+
+  site:
+    <<: *app
+    build: { <<: *app-build, args: { <<: *app-args, APP: site } }
+    image: codeforge-site:${RELEASE:-latest}
+
+  learn:
+    <<: *app
+    build: { <<: *app-build, args: { <<: *app-args, APP: learn } }
+    image: codeforge-learn:${RELEASE:-latest}
+
+  admin:
+    <<: *app
+    build: { <<: *app-build, args: { <<: *app-args, APP: admin } }
+    image: codeforge-admin:${RELEASE:-latest}
+
+  api:
+    build: { context: ., dockerfile: services/api/Dockerfile }
+    image: codeforge-api:${RELEASE:-latest}
+    restart: unless-stopped
+    env_file: ./infra/production/api.env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://codeforge:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/codeforge
+      REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379
+      API_PUBLIC_URL: https://${API_HOST}
+      SITE_URL: https://${SITE_HOST}
+      LEARN_URL: https://${LEARN_HOST}
+      ADMIN_URL: https://${ADMIN_HOST}
+      CORS_ORIGINS: https://${SITE_HOST},https://${LEARN_HOST},https://${ADMIN_HOST}
+      # Caddy, and for LEARN/ADMIN requests the Next.js /api proxy, sit in front of the API.
+      TRUST_PROXY_HOPS: '1'
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    read_only: true
+    tmpfs: ['/tmp']
+    security_opt: ['no-new-privileges:true']
+    networks: [web, data]
+
+  migrate:
+    build: { context: ., dockerfile: services/api/Dockerfile, target: migrate }
+    image: codeforge-migrate:${RELEASE:-latest}
+    environment:
+      DATABASE_URL: postgresql://codeforge:${POSTGRES_PASSWORD}@postgres:5432/codeforge
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: 'no'
+    networks: [data]
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: codeforge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: codeforge
+    volumes: ['postgres-data:/var/lib/postgresql/data']
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U codeforge -d codeforge']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    shm_size: 256mb
+    networks: [data]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ['redis-server', '--requirepass', '${REDIS_PASSWORD}', '--appendonly', 'yes']
+    volumes: ['redis-data:/data']
+    healthcheck:
+      test: ['CMD-SHELL', 'redis-cli -a "$$REDIS_PASSWORD" --no-auth-warning ping | grep PONG']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    networks: [data]
+
+  # Daily PostgreSQL dump (SPEC §4), kept for BACKUP_KEEP_DAYS; copy ./backups off the server.
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      PGHOST: postgres
+      PGUSER: codeforge
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: codeforge
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./infra/production/backup.sh:/backup.sh:ro
+      - ./backups:/backups
+    entrypoint: ['/bin/sh', '/backup.sh']
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [data]
+
+networks:
+  # Caddy and the apps. The database and Redis are on a separate network that only the API,
+  # migrations and backups can reach.
+  web: {}
+  data: { internal: true }
+
+volumes:
+  caddy-data: {}
+  caddy-config: {}
+  postgres-data: {}
+  redis-data: {}

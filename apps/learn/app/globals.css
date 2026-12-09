@@ -1,0 +1,15 @@
+@import 'tailwindcss';
+@import '@codeforge/config/tailwind/theme.css';
+
+@source '../../../packages/ui/src';
+
+/* Blinking terminal caret on the sign-in panel (motion-safe only). */
+@keyframes caret {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}

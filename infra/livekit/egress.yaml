@@ -1,0 +1,9 @@
+# LiveKit Egress (class recordings) for local development. Large image; start it only when
+# testing recordings: docker compose --profile recording up -d
+api_key: codeforge_local
+api_secret: codeforge_livekit_local_secret_only_0123456789
+ws_url: ws://livekit:7880
+redis:
+  address: redis:6379
+  db: 2
+log_level: info

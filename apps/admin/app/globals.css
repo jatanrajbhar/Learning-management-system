@@ -1,0 +1,6 @@
+@import 'tailwindcss';
+@import '@codeforge/config/tailwind/theme.css';
+/* Neutral, denser admin palette — overrides the semantic colour tokens only. */
+@import '@codeforge/config/tailwind/admin.css';
+
+@source '../../../packages/ui/src';

@@ -1,0 +1,7 @@
+{
+  "extends": "@codeforge/config/tsconfig/react-library.json",
+  "compilerOptions": {
+    "types": ["node", "@testing-library/jest-dom"]
+  },
+  "include": ["src", "vitest.config.ts", "vitest.setup.ts"]
+}

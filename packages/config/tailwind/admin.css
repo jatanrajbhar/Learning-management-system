@@ -1,0 +1,29 @@
+/*
+ * Admin palette — neutral, denser grey. Import AFTER theme.css in apps/admin.
+ * Overrides the semantic tokens only, so every packages/ui component adapts automatically.
+ * Contrast against --color-canvas (#F4F5F6): ink 15.2:1 · ink-muted 7.1:1 · ink-subtle 5.1:1 · rule-input 3.4:1
+ */
+@theme {
+  --color-canvas: #f4f5f6;
+  --color-surface: #ffffff;
+  --color-sunken: #eceef0;
+
+  --color-ink: #1c2025;
+  --color-ink-muted: #4a525c;
+  --color-ink-subtle: #5f6873;
+  --color-ink-inverse: #ffffff;
+
+  --color-rule: #e1e4e8;
+  --color-rule-strong: #c9ced4;
+  --color-rule-input: #7d858f;
+
+  --color-primary-tint: #e1efed;
+}
+
+@layer base {
+  /* Admin is a working tool: slightly tighter body text. */
+  body {
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+  }
+}

@@ -1,0 +1,47 @@
+# The edge for all four hosts. Caddy obtains and renews certificates (Let's Encrypt) and sets
+# X-Forwarded-For to the real client address. It ignores any X-Forwarded-For sent by the
+# browser (no trusted_proxies configured), so per-IP rate limits cannot be dodged by spoofing it.
+{
+	email {$ACME_EMAIL}
+	servers {
+		protocols h1 h2 h3
+	}
+}
+
+(common) {
+	encode zstd gzip
+	header -Server
+	# Requests stay small; uploads (PDFs, photos, signatures) are limited again by the API.
+	request_body {
+		max_size 60MB
+	}
+	log {
+		output stdout
+		format json
+	}
+}
+
+{$SITE_HOST} {
+	import common
+	reverse_proxy site:3000
+}
+
+www.{$SITE_HOST} {
+	redir https://{$SITE_HOST}{uri} permanent
+}
+
+{$LEARN_HOST} {
+	import common
+	reverse_proxy learn:3000
+}
+
+{$ADMIN_HOST} {
+	import common
+	reverse_proxy admin:3000
+}
+
+{$API_HOST} {
+	import common
+	# Socket.IO (live chat) upgrades to WebSocket here; Caddy handles that automatically.
+	reverse_proxy api:4000
+}

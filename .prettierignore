@@ -1,0 +1,19 @@
+node_modules
+dist
+.next
+.turbo
+coverage
+pnpm-lock.yaml
+packages/db/src/generated
+packages/db/prisma/migrations
+docs
+rough.txt
+prompt to be used.txt
+CLAUDE.md
+# Third-party font licences, kept verbatim
+services/api/assets/fonts
+.next-e2e
+e2e/test-results
+e2e/playwright-report
+e2e/.lighthouse
+.next-ui

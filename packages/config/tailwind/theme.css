@@ -1,0 +1,302 @@
+/*
+ * Webwright Academy — design tokens (shared Tailwind v4 theme, the "preset").
+ *
+ * Import AFTER `@import "tailwindcss";` in each app's global stylesheet.
+ * Tailwind's default palette, large radii and shadows are deliberately reset so that
+ * off-system classes (bg-indigo-500, rounded-2xl, shadow-lg, ...) generate nothing.
+ *
+ * Palette (2026-12): "night library" — espresso-black, ivory paper, brass and claret.
+ * Contrast (WCAG 2.1 AA), measured against --color-canvas unless noted:
+ *   see the comment beside each token; every text pairing is at least 4.5:1, controls 3:1.
+ */
+
+@theme {
+  /* ---------- Colour (semantic) ---------- */
+  --color-*: initial;
+  --color-white: #ffffff;
+  --color-black: #000000;
+
+  --color-canvas: #f5f0e6; /* ivory paper */
+  --color-surface: #fffdf8; /* raised: panels, inputs, table heads */
+  --color-sunken: #ece5d7; /* quiet fills: code blocks, selected rows */
+
+  --color-ink: #1b1814; /* warm black */
+  --color-ink-muted: #4a433a;
+  --color-ink-subtle: #675e52;
+  --color-ink-inverse: #f5f0e6;
+
+  --color-rule: #ddd4c3; /* hairline dividers */
+  --color-rule-strong: #c2b6a1; /* emphasised dividers, table header rule */
+  --color-rule-input: #857a69; /* form-control borders (3:1 non-text contrast) */
+
+  --color-primary: #7a2131; /* claret: links, primary buttons on paper */
+  --color-primary-hover: #65192a;
+  --color-primary-active: #521422;
+  --color-primary-tint: #f2e1e0;
+
+  /* Espresso-black: the public-site hero, dark bands, the footer, the sign-in panel, the admin sidebar. */
+  --color-deep: #17140f;
+  --color-deep-raised: #241f19;
+
+  --color-accent: #c9a45c; /* brass: highlights and the main call to action on dark surfaces */
+  --color-accent-hover: #b8914a;
+  --color-accent-ink: #84601b; /* brass for small text on paper */
+  --color-accent-tint: #f1e4c6;
+
+  --color-success: #2f6a45;
+  --color-success-tint: #e2eedf;
+  --color-warning: #85570c;
+  --color-warning-tint: #f4e6c9;
+  --color-error: #a3302e;
+  --color-error-hover: #8a2826;
+  --color-error-tint: #f6e0da;
+
+  /* Text set on a filled primary / accent / error background (buttons, checked boxes). Separate
+     tokens so a dark theme can flip the fill to a light colour without breaking the text on it. */
+  --color-on-primary: #f5f0e6;
+  --color-on-accent: #1b1814;
+  --color-on-error: #ffffff;
+
+  --color-focus: #7a2131;
+  --color-overlay: rgb(23 20 15 / 0.5);
+
+  /* ---------- Typography ---------- */
+  /* The --font-*-family variables are set on <html> by next/font in each app. */
+  --font-*: initial;
+
+  --text-*: initial;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.125rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.375rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.6;
+  --text-md: 1.0625rem; /* 17px — long-form reading */
+  --text-md--line-height: 1.65;
+  --text-lg: 1.1875rem;
+  --text-lg--line-height: 1.5;
+  --text-xl: 1.375rem;
+  --text-xl--line-height: 1.35;
+  --text-2xl: 1.75rem;
+  --text-2xl--line-height: 1.25;
+  --text-3xl: 2.25rem;
+  --text-3xl--line-height: 1.15;
+  --text-4xl: 2.875rem;
+  --text-4xl--line-height: 1.08;
+  --text-5xl: 3.5rem;
+  --text-5xl--line-height: 1.04;
+
+  --tracking-tight: -0.012em;
+  --tracking-normal: 0em;
+  --tracking-wide: 0.04em;
+  --tracking-caps: 0.08em;
+
+  /* ---------- Shape ---------- */
+  --radius-*: initial;
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px; /* maximum radius in the system */
+
+  --shadow-*: initial;
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
+  /* The only shadow: floating layers (select menus, dialogs, toasts) that must separate from content. */
+  --shadow-overlay: 0 10px 28px -14px rgb(27 31 36 / 0.28), 0 0 0 1px rgb(27 31 36 / 0.06);
+
+  /* ---------- Layout ---------- */
+  --breakpoint-*: initial;
+  --breakpoint-sm: 30rem; /* 480 */
+  --breakpoint-md: 48rem; /* 768 */
+  --breakpoint-lg: 64rem; /* 1024 */
+  --breakpoint-xl: 80rem; /* 1280 */
+  --breakpoint-2xl: 90rem; /* 1440 */
+
+  --container-reading: 70ch;
+  --container-page: 76rem;
+
+  /* ---------- Motion: 150–200ms, opacity/transform only ---------- */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --default-transition-duration: 160ms;
+  --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+
+  --animate-*: initial;
+  --animate-fade-in: fade-in 160ms var(--ease-standard);
+  --animate-fade-out: fade-out 150ms var(--ease-standard);
+  --animate-rise-in: rise-in 180ms var(--ease-standard);
+  --animate-sink-out: sink-out 150ms var(--ease-standard);
+  /* Loading indicators only. */
+  --animate-spin: spin 900ms linear infinite;
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes fade-out {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  @keyframes sink-out {
+    from {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    to {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+}
+
+/* Font families point at the variables next/font sets on <html>. */
+@theme inline {
+  --font-serif:
+    var(--font-display), 'Libre Baskerville', Baskerville, Georgia, 'Times New Roman', serif;
+  --font-sans:
+    var(--font-body), 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono:
+    var(--font-plex-mono), 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace;
+}
+
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--color-rule);
+  }
+
+  /* WCAG 1.4.1: a link inside running text is underlined, never shown by colour alone. */
+  p:not(.eyebrow) a {
+    text-decoration-line: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+  }
+
+  html {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 100%;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    background-color: var(--color-canvas);
+    font-size: var(--text-base);
+    line-height: 1.6;
+    min-height: 100dvh;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-serif);
+    font-weight: 600;
+    letter-spacing: var(--tracking-tight);
+    line-height: 1.1;
+    /* Headings with numbers read better with lining figures. */
+    font-variant-numeric: lining-nums;
+    color: var(--color-ink);
+    text-wrap: balance;
+  }
+
+  /*
+   * The type scale was drawn for a display face with a small x-height; Libre Baskerville's is much
+   * taller. Serif text is normalised to a shared x-height so every heading keeps its place in the
+   * scale, just set in a firmer face. The fallback (Georgia) is normalised too, so the swap barely
+   * moves the layout.
+   */
+  :is(h1, h2, h3, h4, .font-serif):not(.font-sans, .font-mono) {
+    font-size-adjust: 0.46;
+  }
+
+  /* font-size-adjust is inherited: other families inside a heading keep their own size. */
+  :is(h1, h2, h3, h4, .font-serif) :is(.font-sans, .font-mono, .figures, .eyebrow, code, kbd, samp) {
+    font-size-adjust: none;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: var(--font-mono);
+  }
+
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+
+  ::selection {
+    background-color: var(--color-accent-tint);
+    color: var(--color-ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* Figures: section numbers, HS codes, amounts. Mono + tabular. */
+@utility figures {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+/* Small caps-style label used above headings ("01 — Classification"). */
+@utility eyebrow {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--color-ink-subtle);
+}
+
+/* Long-form reading text: 17px, 1.65, ~70ch. */
+@utility prose-reading {
+  font-size: var(--text-md);
+  line-height: var(--text-md--line-height);
+  max-width: var(--container-reading);
+}

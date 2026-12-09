@@ -1,0 +1,141 @@
+@import 'tailwindcss';
+@import '@codeforge/config/tailwind/theme.css';
+
+/* Shared components live outside this app; tell Tailwind to scan them. */
+@source '../../../packages/ui/src';
+
+/* Site-only colours that have no counterpart in the shared theme. */
+@theme {
+  --color-claret: #6e1d2c;
+  --color-night: #0b1220;
+}
+
+/*
+ * The public site is dark: a night-time study, lit by a monitor and a brass desk lamp. The shared
+ * tokens are redefined here (the student and admin apps keep the light theme). Every text pairing
+ * below is at least 4.5:1 against canvas and surface; controls at least 3:1.
+ */
+:root {
+  color-scheme: dark;
+
+  --color-canvas: #0e0d0b;
+  --color-surface: #171511;
+  --color-sunken: #121110;
+
+  --color-ink: #efe8da;
+  --color-ink-muted: #bdb3a2;
+  --color-ink-subtle: #978e80;
+  --color-ink-inverse: #efe8da;
+
+  --color-rule: #2a2721;
+  --color-rule-strong: #3d3930;
+  --color-rule-input: #6e6658;
+
+  /* On dark, the primary fill is light brass and carries dark text. */
+  --color-primary: #e0be77;
+  --color-primary-hover: #ebcb88;
+  --color-primary-active: #cfac64;
+  --color-primary-tint: #2a2416;
+  --color-on-primary: #14120e;
+
+  --color-deep: #080706;
+  --color-deep-raised: #13110e;
+
+  --color-accent: #c9a45c;
+  --color-accent-hover: #d6b26a;
+  --color-accent-ink: #d8b66d;
+  --color-accent-tint: #2b2414;
+  --color-on-accent: #14120e;
+
+  --color-success: #86c497;
+  --color-success-tint: #14241a;
+  --color-warning: #e2b462;
+  --color-warning-tint: #2a2112;
+  --color-error: #ef8d7e;
+  --color-error-hover: #f4a597;
+  --color-error-tint: #2c1613;
+  --color-on-error: #14120e;
+
+  --color-focus: #e0be77;
+  --color-overlay: rgb(0 0 0 / 0.65);
+}
+
+/* The header is sticky: in-page anchors land below it rather than under it. */
+@layer base {
+  [id] {
+    scroll-margin-top: 5rem;
+  }
+}
+
+/* ---------- The homepage book: it floats, and its leaves keep turning. ---------- */
+@keyframes book-float {
+  0%,
+  100% {
+    transform: translateY(0) rotateX(14deg) rotateZ(-1.5deg);
+  }
+  50% {
+    transform: translateY(-14px) rotateX(16deg) rotateZ(-0.5deg);
+  }
+}
+
+@keyframes book-shadow {
+  0%,
+  100% {
+    transform: scaleX(1);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scaleX(0.86);
+    opacity: 0.35;
+  }
+}
+
+/* One leaf: lifts off the right page, swings over the spine, settles on the left, then waits.
+   Only the transform animates on the leaf itself: opacity on a preserve-3d element would flatten
+   it and show each face's text mirrored. Its two faces fade in and out on the same clock. */
+@keyframes leaf-turn {
+  0% {
+    transform: rotateY(0deg);
+  }
+  38%,
+  100% {
+    transform: rotateY(-180deg);
+  }
+}
+
+@keyframes leaf-fade {
+  0% {
+    opacity: 0;
+  }
+  4%,
+  38% {
+    opacity: 1;
+  }
+  44%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes screen-flicker {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.7;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .book-float,
+  .book-shadow,
+  .book-leaf,
+  .book-leaf-face,
+  .screen-glow {
+    animation: none !important;
+  }
+  .book-leaf-face {
+    opacity: 0;
+  }
+}

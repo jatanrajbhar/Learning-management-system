@@ -1,0 +1,31 @@
+{
+  "name": "@codeforge/config",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared TypeScript, ESLint and Tailwind configuration (design tokens).",
+  "author": "Jatan Rajbhar",
+  "license": "UNLICENSED",
+  "exports": {
+    "./tsconfig/*.json": "./tsconfig/*.json",
+    "./eslint/base": "./eslint/base.js",
+    "./eslint/next": "./eslint/next.js",
+    "./eslint/react": "./eslint/react.js",
+    "./tailwind/theme.css": "./tailwind/theme.css",
+    "./tailwind/admin.css": "./tailwind/admin.css",
+    "./security": {
+      "types": "./security/headers.d.ts",
+      "default": "./security/headers.js"
+    }
+  },
+  "dependencies": {
+    "@eslint/js": "9.39.5",
+    "eslint-config-next": "16.4.5",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "17.14.0",
+    "typescript-eslint": "8.72.1"
+  },
+  "peerDependencies": {
+    "eslint": "^9.39.0"
+  }
+}
